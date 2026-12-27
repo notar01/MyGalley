@@ -30,6 +30,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
 
     private static final String ALL = "All photos";
+    private static final String FAVORITES = "Favourites";
+    private int sort = 0;
 
     private final List<Photo> allPhotos = new ArrayList<>();
     private final List<Photo> shown = new ArrayList<>();
@@ -61,6 +63,26 @@ public class MainActivity extends AppCompatActivity {
         recyclerView.setLayoutManager(new GridLayoutManager(this, 3));
         adapter = new PhotoAdapter(this, shown);
         recyclerView.setAdapter(adapter);
+
+        String album = getIntent().getStringExtra("album");
+        if (album != null) selectedAlbum = album;
+
+        Spinner sortSpinner = findViewById(R.id.sortSpinner);
+        sortSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Newest", "Oldest", "Name"}));
+        sortSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (sort == position) return;
+                sort = position;
+                if (hasPermission()) loadPhotos();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
 
         spinner = findViewById(R.id.albumSpinner);
         albumAdapter = new ArrayAdapter<>(this,
@@ -124,7 +146,9 @@ public class MainActivity extends AppCompatActivity {
             Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             String[] projection = {MediaStore.Images.Media._ID,
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME};
-            String order = MediaStore.Images.Media.DATE_ADDED + " DESC";
+            String order = sort == 2
+                    ? MediaStore.Images.Media.DISPLAY_NAME + " COLLATE NOCASE ASC"
+                    : MediaStore.Images.Media.DATE_ADDED + (sort == 1 ? " ASC" : " DESC");
 
             try (Cursor cursor = getContentResolver()
                     .query(collection, projection, null, null, order)) {
@@ -142,6 +166,7 @@ public class MainActivity extends AppCompatActivity {
                 allPhotos.addAll(result);
                 albums.clear();
                 albums.add(ALL);
+                albums.add(FAVORITES);
                 albums.addAll(names);
                 albumAdapter.notifyDataSetChanged();
                 if (!albums.contains(selectedAlbum)) selectedAlbum = ALL;
@@ -154,7 +179,9 @@ public class MainActivity extends AppCompatActivity {
     private void showAlbum() {
         shown.clear();
         for (Photo photo : allPhotos) {
-            if (selectedAlbum.equals(ALL) || photo.album.equals(selectedAlbum)) {
+            if (selectedAlbum.equals(ALL) || photo.album.equals(selectedAlbum)
+                    || (selectedAlbum.equals(FAVORITES)
+                    && Favorites.contains(this, photo.uri))) {
                 shown.add(photo);
             }
         }
