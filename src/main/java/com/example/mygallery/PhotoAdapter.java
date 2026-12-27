@@ -2,7 +2,6 @@ package com.example.mygallery;
 
 import android.content.Context;
 import android.content.Intent;
-import android.net.Uri;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,9 +17,9 @@ import java.util.List;
 public class PhotoAdapter extends RecyclerView.Adapter<PhotoAdapter.PhotoViewHolder> {
 
     private final Context context;
-    private final List<Uri> photos;
+    private final List<Photo> photos;
 
-    public PhotoAdapter(Context context, List<Uri> photos) {
+    public PhotoAdapter(Context context, List<Photo> photos) {
         this.context = context;
         this.photos = photos;
     }
@@ -43,12 +42,15 @@ public class PhotoAdapter extends RecyclerView.Adapter<PhotoAdapter.PhotoViewHol
 
     @Override
     public void onBindViewHolder(@NonNull PhotoViewHolder holder, int position) {
-        Uri uri = photos.get(position);
-        Glide.with(context).load(uri).centerCrop().into(holder.imageView);
+        Glide.with(context).load(photos.get(position).uri).centerCrop().into(holder.imageView);
 
         holder.itemView.setOnClickListener(v -> {
+            int clicked = holder.getBindingAdapterPosition();
+            if (clicked == RecyclerView.NO_POSITION) return;
+            PhotoStore.current.clear();
+            PhotoStore.current.addAll(photos);
             Intent intent = new Intent(context, FullImageActivity.class);
-            intent.setData(uri);
+            intent.putExtra("position", clicked);
             context.startActivity(intent);
         });
     }

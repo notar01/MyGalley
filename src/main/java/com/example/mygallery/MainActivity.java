@@ -8,6 +8,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -19,14 +23,22 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
-    private final List<Uri> photos = new ArrayList<>();
+    private static final String ALL = "All photos";
+
+    private final List<Photo> allPhotos = new ArrayList<>();
+    private final List<Photo> shown = new ArrayList<>();
+    private final List<String> albums = new ArrayList<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private String selectedAlbum = ALL;
     private PhotoAdapter adapter;
+    private ArrayAdapter<String> albumAdapter;
+    private Spinner spinner;
 
     private final ActivityResultLauncher<String[]> permissionLauncher =
             registerForActivityResult(
@@ -47,8 +59,24 @@ public class MainActivity extends AppCompatActivity {
 
         RecyclerView recyclerView = findViewById(R.id.recyclerView);
         recyclerView.setLayoutManager(new GridLayoutManager(this, 3));
-        adapter = new PhotoAdapter(this, photos);
+        adapter = new PhotoAdapter(this, shown);
         recyclerView.setAdapter(adapter);
+
+        spinner = findViewById(R.id.albumSpinner);
+        albumAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, albums);
+        spinner.setAdapter(albumAdapter);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                selectedAlbum = albums.get(position);
+                showAlbum();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
 
         if (!hasPermission()) {
             permissionLauncher.launch(neededPermissions());
@@ -79,7 +107,6 @@ public class MainActivity extends AppCompatActivity {
         return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
     }
 
-    // True if the user allowed all photos or only selected ones
     private boolean hasPermission() {
         for (String permission : neededPermissions()) {
             if (ContextCompat.checkSelfPermission(this, permission)
@@ -90,30 +117,47 @@ public class MainActivity extends AppCompatActivity {
         return false;
     }
 
-    // Reads photos on a background thread, newest first
     private void loadPhotos() {
         executor.execute(() -> {
-            List<Uri> result = new ArrayList<>();
+            List<Photo> result = new ArrayList<>();
+            TreeSet<String> names = new TreeSet<>();
             Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-            String[] projection = {MediaStore.Images.Media._ID};
+            String[] projection = {MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME};
             String order = MediaStore.Images.Media.DATE_ADDED + " DESC";
 
             try (Cursor cursor = getContentResolver()
                     .query(collection, projection, null, null, order)) {
-                if (cursor != null) {
-                    int idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
-                    while (cursor.moveToNext()) {
-                        long id = cursor.getLong(idColumn);
-                        result.add(ContentUris.withAppendedId(collection, id));
-                    }
+                while (cursor != null && cursor.moveToNext()) {
+                    Uri uri = ContentUris.withAppendedId(collection, cursor.getLong(0));
+                    String album = cursor.getString(1);
+                    if (album == null) album = "Other";
+                    result.add(new Photo(uri, album));
+                    names.add(album);
                 }
             }
 
             runOnUiThread(() -> {
-                photos.clear();
-                photos.addAll(result);
-                adapter.notifyDataSetChanged();
+                allPhotos.clear();
+                allPhotos.addAll(result);
+                albums.clear();
+                albums.add(ALL);
+                albums.addAll(names);
+                albumAdapter.notifyDataSetChanged();
+                if (!albums.contains(selectedAlbum)) selectedAlbum = ALL;
+                spinner.setSelection(albums.indexOf(selectedAlbum));
+                showAlbum();
             });
         });
+    }
+
+    private void showAlbum() {
+        shown.clear();
+        for (Photo photo : allPhotos) {
+            if (selectedAlbum.equals(ALL) || photo.album.equals(selectedAlbum)) {
+                shown.add(photo);
+            }
+        }
+        adapter.notifyDataSetChanged();
     }
 }
